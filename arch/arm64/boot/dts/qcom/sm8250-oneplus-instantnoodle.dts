@@ -1655,6 +1655,12 @@
 	};
 };
 
+&pm8150b_charger {
+	monitored-battery = <&battery>;
+	power-supplies = <&pm8150b_typec>;
+	status = "okay";
+};
+
 &pm8150b_typec {
 	vdd-pdphy-supply = <&vreg_l2a_3p1>;
 	status = "okay";
@@ -1663,7 +1669,7 @@
 		compatible = "usb-c-connector";
 		accessory-mode-audio;
 
-		op-sink-microwatt = <10000000>;
+		op-sink-microwatt = <18000000>;
 		power-role = "dual";
 		data-role = "dual";
 		self-powered;
@@ -1677,6 +1683,7 @@
 				       PDO_FIXED_DUAL_ROLE |
 				       PDO_FIXED_USB_COMM |
 				       PDO_FIXED_DATA_SWAP)
+				       PDO_FIXED(9000, 2000, 0)
 				       PDO_VAR(5000, 12000, 5000)>;
 
 		ports {
