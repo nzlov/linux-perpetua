@@ -263,8 +263,8 @@
 #define AICL_RERUN_TIME_MASK			GENMASK(1, 0)
 
 #define SDP_CURRENT_UA			500000
-#define CDP_CURRENT_UA			3000000
-#define DCP_CURRENT_UA			3000000
+#define CDP_CURRENT_UA			1500000
+#define DCP_CURRENT_UA			1500000
 #define CURRENT_MAX_UA			3300000
 #define SMB5_DEFAULT_FCC_UA		1500000
 #define SMB5_MAX_FCC_UA			3500000
@@ -496,7 +496,7 @@ static int smb5_apsd_get_charger_type(struct smb5_chip *chip, int *val)
 		return rc;
 	}
 	if (!(apsd_stat & APSD_DTC_STATUS_DONE_BIT)) {
-		*val = POWER_SUPPLY_USB_TYPE_DCP;
+		*val = POWER_SUPPLY_USB_TYPE_UNKNOWN;
 		return -EAGAIN;
 	}
 
@@ -506,15 +506,23 @@ static int smb5_apsd_get_charger_type(struct smb5_chip *chip, int *val)
 		return rc;
 	}
 
-	stat &= APSD_RESULT_STATUS_MASK;
-
-	if (stat & CDP_CHARGER_BIT)
-		*val = POWER_SUPPLY_USB_TYPE_CDP;
-	else if (stat & (DCP_CHARGER_BIT | OCP_CHARGER_BIT | FLOAT_CHARGER_BIT |
-			 QC_2P0_BIT | QC_3P0_BIT))
-		*val = POWER_SUPPLY_USB_TYPE_DCP;
-	else
+	switch (stat & APSD_RESULT_STATUS_MASK) {
+	case SDP_CHARGER_BIT:
 		*val = POWER_SUPPLY_USB_TYPE_SDP;
+		break;
+	case CDP_CHARGER_BIT:
+		*val = POWER_SUPPLY_USB_TYPE_CDP;
+		break;
+	case OCP_CHARGER_BIT:
+	case DCP_CHARGER_BIT:
+	case DCP_CHARGER_BIT | QC_2P0_BIT:
+	case DCP_CHARGER_BIT | QC_3P0_BIT:
+		*val = POWER_SUPPLY_USB_TYPE_DCP;
+		break;
+	default:
+		*val = POWER_SUPPLY_USB_TYPE_UNKNOWN;
+		break;
+	}
 
 	return 0;
 }
@@ -767,16 +775,10 @@ static void smb5_status_change_work(struct work_struct *work)
 					   APSD_RERUN_BIT, APSD_RERUN_BIT);
 			schedule_delayed_work(&chip->status_change_work,
 					      msecs_to_jiffies(1000));
-			return;
-		}
-		if (rc == -EAGAIN) {
-			dev_dbg(chip->dev,
-				"APSD did not complete after %u reruns; using default/Type-C current\n",
+		} else if (rc == -EAGAIN) {
+			dev_dbg(chip->dev, "APSD did not complete after %u reruns\n",
 				chip->apsd_reruns);
-			charger_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
-			rc = 0;
-		}
-		if (rc < 0) {
+		} else if (rc < 0) {
 			dev_err(chip->dev, "get charger type failed: %d\n", rc);
 			return;
 		}
@@ -788,13 +790,13 @@ static void smb5_status_change_work(struct work_struct *work)
 		case POWER_SUPPLY_USB_TYPE_DCP:
 			current_ua = DCP_CURRENT_UA;
 			break;
-		case POWER_SUPPLY_USB_TYPE_SDP:
 		default:
-			current_ua = tcpm_curr > SDP_CURRENT_UA ?
-				min_t(u32, tcpm_curr, CURRENT_MAX_UA) :
-				SDP_CURRENT_UA;
 			break;
 		}
+
+		/* An explicit Type-C Rp advertisement takes precedence over BC1.2. */
+		if (tcpm_type == POWER_SUPPLY_USB_TYPE_C && tcpm_curr > SDP_CURRENT_UA)
+			current_ua = min_t(u32, tcpm_curr, CURRENT_MAX_UA);
 	}
 
 	mutex_lock(&chip->lock);
@@ -822,7 +824,11 @@ static void smb5_status_change_work(struct work_struct *work)
 		}
 	}
 
-	smb5_set_current_limit(chip, current_ua);
+	rc = smb5_set_current_limit(chip, current_ua);
+	if (rc < 0)
+		dev_err(chip->dev, "Failed to set input current limit to %u uA: %d\n",
+			current_ua, rc);
+
 	smb5_apply_fcc_locked(chip);
 	poll_thermal = !chip->charge_inhibited;
 	mutex_unlock(&chip->lock);
