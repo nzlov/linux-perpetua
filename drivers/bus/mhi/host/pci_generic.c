@@ -1156,6 +1156,7 @@ struct mhi_pci_device {
 	unsigned long status;
 	bool no_m3;
 	bool keep_active;
+	bool wakeup_source;
 	bool wakeup_enabled;
 	bool reset_on_remove;
 };
@@ -1529,8 +1530,10 @@ static int mhi_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 
 	set_bit(MHI_PCI_DEV_STARTED, &mhi_pdev->status);
 
-	if (device_property_read_bool(&pdev->dev, "wakeup-source") &&
-	    device_can_wakeup(&pdev->dev) && !device_may_wakeup(&pdev->dev)) {
+	mhi_pdev->wakeup_source = mhi_pdev->keep_active &&
+		device_property_read_bool(&pdev->dev, "wakeup-source");
+	if (mhi_pdev->wakeup_source && device_can_wakeup(&pdev->dev) &&
+	    !device_may_wakeup(&pdev->dev)) {
 		err = device_wakeup_enable(&pdev->dev);
 		if (!err)
 			mhi_pdev->wakeup_enabled = true;
@@ -1735,15 +1738,15 @@ static int __maybe_unused mhi_pci_runtime_suspend(struct device *dev)
 
 pci_suspend:
 	pci_disable_device(pdev);
-	if (device_may_wakeup(dev)) {
-		err = pci_wake_from_d3(pdev, true);
-		if (err) {
-			dev_warn(dev, "Failed to arm D3 wake: %d\n", err);
-			if (mhi_pdev->keep_active) {
-				mhi_pci_runtime_resume(dev);
-				return err;
-			}
-		}
+	/* Keep best-effort PME for endpoints without an explicit wake source. */
+	if (mhi_pdev->wakeup_source && !device_may_wakeup(dev))
+		return 0;
+
+	err = pci_wake_from_d3(pdev, true);
+	if (err && mhi_pdev->wakeup_source) {
+		dev_warn(dev, "Failed to arm D3 wake: %d\n", err);
+		mhi_pci_runtime_resume(dev);
+		return err;
 	}
 
 	return 0;
@@ -1765,7 +1768,7 @@ static int __maybe_unused mhi_pci_runtime_resume(struct device *dev)
 
 	pci_set_master(pdev);
 	err = pci_wake_from_d3(pdev, false);
-	if (err)
+	if (err && mhi_pdev->wakeup_source)
 		dev_warn(dev, "Failed to disarm D3 wake: %d\n", err);
 
 	if (!test_bit(MHI_PCI_DEV_STARTED, &mhi_pdev->status) ||
