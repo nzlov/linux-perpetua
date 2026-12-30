@@ -1660,6 +1660,7 @@
 };
 
 &pm8150b_charger {
+	fuel-gauge = <&smart_battery>;
 	monitored-battery = <&battery>;
 	power-supplies = <&pm8150b_typec>;
 	status = "okay";
