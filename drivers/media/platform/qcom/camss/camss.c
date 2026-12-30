@@ -7,6 +7,7 @@
  * Copyright (c) 2015, The Linux Foundation. All rights reserved.
  * Copyright (C) 2015-2018 Linaro Ltd.
  */
+#include <dt-bindings/power/qcom,rpmhpd.h>
 #include <linux/clk.h>
 #include <linux/interconnect.h>
 #include <linux/media-bus-format.h>
@@ -45,6 +46,13 @@
 /* Top-level CAMSS version register */
 #define CAMSS_HW_VERSION		0x0
 
+/* CPAS_TOP registers and AHB rates for MAIN_CAM/AON_CAM mux control */
+#define CPAS_TOP_HW_VERSION			0x0
+#define CPAS_TOP_MAIN_CAM_AON_CAM_SEL_CTRL	0x1e0
+#define CPAS_TOP_AON_CAM_SEL_MAIN		0x00000000
+#define CPAS_TOP_AON_CAM_SEL_AON		0x00000101
+#define CPAS_AHB_RATE_HZ			80000000
+#define CPAS_FAST_AHB_RATE_HZ			100000000
 static const struct parent_dev_ops vfe_parent_dev_ops;
 
 /*
@@ -5819,6 +5827,31 @@ static int camss_init_subdevices(struct camss *camss)
 		camss->top_base = base;
 	}
 
+	/* Optional CPAS top register block for MAIN_CAM / AON_CAM mux */
+	if (platform_get_resource_byname(pdev, IORESOURCE_MEM, "cpas_top")) {
+		void __iomem *base;
+
+		base = devm_platform_ioremap_resource_byname(pdev, "cpas_top");
+		if (IS_ERR(base))
+			return PTR_ERR(base);
+		camss->cpas_top_base = base;
+
+		camss->core_ahb_clk = devm_clk_get_optional(camss->dev,
+							    "core_ahb");
+		if (IS_ERR(camss->core_ahb_clk))
+			return PTR_ERR(camss->core_ahb_clk);
+
+		camss->cpas_ahb_clk = devm_clk_get_optional(camss->dev,
+							    "cpas_ahb");
+		if (IS_ERR(camss->cpas_ahb_clk))
+			return PTR_ERR(camss->cpas_ahb_clk);
+
+		camss->cpas_fast_ahb_clk =
+			devm_clk_get_optional(camss->dev, "cpas_fast_ahb");
+		if (IS_ERR(camss->cpas_fast_ahb_clk))
+			return PTR_ERR(camss->cpas_fast_ahb_clk);
+	}
+
 	for (i = 0; i < camss->res->csid_num; i++) {
 		ret = msm_csid_subdev_init(camss, &camss->csid[i],
 					   &res->csid_res[i], i);
@@ -6230,6 +6263,14 @@ static int camss_genpd_notify(struct notifier_block *nb, unsigned long action,
 /* Drop the interconnect votes only once the TITAN_TOP domain of @pd is off */
 static void camss_follow_genpd(struct camss *camss, struct device *pd)
 {
+	/*
+	 * A CDM holds TITAN_TOP from its probe on, so the domain never goes
+	 * off and the notifier would never drop the votes: keep them with
+	 * runtime PM instead.
+	 */
+	if (!IS_ERR_OR_NULL(camss->cdm))
+		return;
+
 	camss->genpd_nb.notifier_call = camss_genpd_notify;
 	if (!dev_pm_genpd_add_notifier(pd, &camss->genpd_nb))
 		camss->icc_follows_genpd = true;
@@ -6313,8 +6354,18 @@ static int camss_configure_pd(struct camss *camss)
 
 	camss_follow_genpd(camss, camss->genpd);
 
+	camss->aon_cx_pd = dev_pm_domain_attach_by_name(camss->dev, "cx");
+	if (IS_ERR(camss->aon_cx_pd)) {
+		ret = PTR_ERR(camss->aon_cx_pd);
+		camss->aon_cx_pd = NULL;
+		goto fail_link;
+	}
+
 	return 0;
 
+fail_link:
+	device_link_del(camss->genpd_link);
+	camss->genpd_link = NULL;
 fail_pm:
 	dev_pm_domain_detach(camss->genpd, true);
 
@@ -6359,6 +6410,9 @@ static void camss_genpd_cleanup(struct camss *camss)
 	if (camss->icc_follows_genpd)
 		dev_pm_genpd_remove_notifier(camss->genpd);
 
+	if (camss->aon_cx_pd)
+		dev_pm_domain_detach(camss->aon_cx_pd, true);
+
 	if (camss->genpd_link)
 		device_link_del(camss->genpd_link);
 
@@ -6399,6 +6453,171 @@ static int camss_init_pm_clks(struct camss *camss)
 	return 0;
 }
 
+static int camss_set_aon_cam_locked(struct camss *camss, bool enable)
+{
+	u32 hw_ver, old_val, val;
+	int ret;
+
+	if (!camss->cpas_top_base)
+		return -EOPNOTSUPP;
+
+	if (enable == camss->aon_enabled)
+		return 0;
+
+	if (enable) {
+		if (camss->stream_count > 0)
+			return -EBUSY;
+
+		if (camss->aon_cx_pd) {
+			ret = pm_runtime_resume_and_get(camss->aon_cx_pd);
+			if (ret < 0)
+				return ret;
+
+			ret = dev_pm_genpd_set_performance_state(
+				camss->aon_cx_pd,
+				RPMH_REGULATOR_LEVEL_LOW_SVS);
+			if (ret < 0)
+				goto err_cx_put;
+		}
+
+		ret = pm_runtime_resume_and_get(camss->dev);
+		if (ret < 0)
+			goto err_cx_perf;
+
+		clk_set_rate(camss->core_ahb_clk, CPAS_AHB_RATE_HZ);
+		ret = clk_prepare_enable(camss->core_ahb_clk);
+		if (ret < 0)
+			goto err_pm_put;
+
+		clk_set_rate(camss->cpas_ahb_clk, CPAS_AHB_RATE_HZ);
+		ret = clk_prepare_enable(camss->cpas_ahb_clk);
+		if (ret < 0)
+			goto err_disable_core_ahb;
+
+		clk_set_rate(camss->cpas_fast_ahb_clk, CPAS_FAST_AHB_RATE_HZ);
+		ret = clk_prepare_enable(camss->cpas_fast_ahb_clk);
+		if (ret < 0)
+			goto err_disable_ahb;
+
+		hw_ver = readl(camss->cpas_top_base + CPAS_TOP_HW_VERSION);
+		old_val = readl(camss->cpas_top_base +
+				CPAS_TOP_MAIN_CAM_AON_CAM_SEL_CTRL);
+		writel(CPAS_TOP_AON_CAM_SEL_AON,
+		       camss->cpas_top_base + CPAS_TOP_MAIN_CAM_AON_CAM_SEL_CTRL);
+		val = readl(camss->cpas_top_base +
+			    CPAS_TOP_MAIN_CAM_AON_CAM_SEL_CTRL);
+
+		dev_info(camss->dev,
+			 "aon_cam=1 hw_ver=0x%08x sel_ctrl=0x%08x->0x%08x\n",
+			 hw_ver, old_val, val);
+
+		camss->aon_enabled = true;
+		return 0;
+	}
+
+	hw_ver = readl(camss->cpas_top_base + CPAS_TOP_HW_VERSION);
+	old_val = readl(camss->cpas_top_base +
+			CPAS_TOP_MAIN_CAM_AON_CAM_SEL_CTRL);
+	writel(CPAS_TOP_AON_CAM_SEL_MAIN,
+	       camss->cpas_top_base + CPAS_TOP_MAIN_CAM_AON_CAM_SEL_CTRL);
+	val = readl(camss->cpas_top_base + CPAS_TOP_MAIN_CAM_AON_CAM_SEL_CTRL);
+
+	dev_info(camss->dev,
+		 "aon_cam=0 hw_ver=0x%08x sel_ctrl=0x%08x->0x%08x\n",
+		 hw_ver, old_val, val);
+
+	clk_disable_unprepare(camss->cpas_fast_ahb_clk);
+	clk_disable_unprepare(camss->cpas_ahb_clk);
+	clk_disable_unprepare(camss->core_ahb_clk);
+	pm_runtime_put_sync(camss->dev);
+
+	if (camss->aon_cx_pd) {
+		dev_pm_genpd_set_performance_state(camss->aon_cx_pd, 0);
+		pm_runtime_put_sync(camss->aon_cx_pd);
+	}
+
+	camss->aon_enabled = false;
+	return 0;
+
+err_disable_ahb:
+	clk_disable_unprepare(camss->cpas_ahb_clk);
+err_disable_core_ahb:
+	clk_disable_unprepare(camss->core_ahb_clk);
+err_pm_put:
+	pm_runtime_put_sync(camss->dev);
+err_cx_perf:
+	if (camss->aon_cx_pd)
+		dev_pm_genpd_set_performance_state(camss->aon_cx_pd, 0);
+err_cx_put:
+	if (camss->aon_cx_pd)
+		pm_runtime_put_sync(camss->aon_cx_pd);
+	return ret;
+}
+
+int camss_stream_acquire(struct camss *camss)
+{
+	int ret = 0;
+
+	mutex_lock(&camss->aon_lock);
+	if (camss->aon_enabled)
+		ret = -EBUSY;
+	else
+		camss->stream_count++;
+	mutex_unlock(&camss->aon_lock);
+
+	return ret;
+}
+
+void camss_stream_release(struct camss *camss)
+{
+	mutex_lock(&camss->aon_lock);
+	if (camss->stream_count > 0)
+		camss->stream_count--;
+	mutex_unlock(&camss->aon_lock);
+}
+
+static ssize_t aon_cam_show(struct device *dev, struct device_attribute *attr,
+			    char *buf)
+{
+	struct camss *camss = dev_get_drvdata(dev);
+	bool enabled;
+
+	mutex_lock(&camss->aon_lock);
+	enabled = camss->aon_enabled;
+	mutex_unlock(&camss->aon_lock);
+
+	return sysfs_emit(buf, "%u\n", enabled);
+}
+
+static ssize_t aon_cam_store(struct device *dev, struct device_attribute *attr,
+			     const char *buf, size_t count)
+{
+	struct camss *camss = dev_get_drvdata(dev);
+	bool enable;
+	int ret;
+
+	ret = kstrtobool(buf, &enable);
+	if (ret)
+		return ret;
+
+	mutex_lock(&camss->aon_lock);
+	ret = camss_set_aon_cam_locked(camss, enable);
+	mutex_unlock(&camss->aon_lock);
+
+	return ret ? ret : count;
+}
+
+static DEVICE_ATTR_RW(aon_cam);
+
+static struct attribute *camss_aon_attrs[] = {
+	&dev_attr_aon_cam.attr,
+	NULL,
+};
+
+static const struct attribute_group camss_aon_attr_group = {
+	.attrs = camss_aon_attrs,
+};
+
 /*
  * camss_probe - Probe CAMSS platform device
  * @pdev: Pointer to CAMSS platform device
@@ -6419,6 +6638,7 @@ static int camss_probe(struct platform_device *pdev)
 	camss->ife680_pix = of_property_read_bool(dev->of_node, "qcom,ife680-pix");
 
 	atomic_set(&camss->ref_count, 0);
+	mutex_init(&camss->aon_lock);
 	camss->dev = dev;
 	platform_set_drvdata(pdev, camss);
 
@@ -6526,6 +6746,16 @@ static int camss_probe(struct platform_device *pdev)
 		goto err_media_device_unregister;
 	}
 
+	if (camss->cpas_top_base) {
+		ret = devm_device_add_group(dev, &camss_aon_attr_group);
+		if (ret) {
+			dev_err(dev, "Failed to register aon_cam sysfs: %d\n",
+				ret);
+			v4l2_async_nf_unregister(&camss->notifier);
+			goto err_media_device_unregister;
+		}
+	}
+
 	return 0;
 
 err_media_device_unregister:
@@ -6562,6 +6792,11 @@ void camss_delete(struct camss *camss)
 static void camss_remove(struct platform_device *pdev)
 {
 	struct camss *camss = platform_get_drvdata(pdev);
+
+	mutex_lock(&camss->aon_lock);
+	if (camss->aon_enabled)
+		camss_set_aon_cam_locked(camss, false);
+	mutex_unlock(&camss->aon_lock);
 
 	v4l2_async_nf_unregister(&camss->notifier);
 	v4l2_async_nf_cleanup(&camss->notifier);
@@ -6780,6 +7015,33 @@ static const struct camss_resources sm6350_resources = {
 	.vfe_num = ARRAY_SIZE(vfe_res_sm6350),
 };
 
+/*
+ * The IFE writes through both real-time CAMNOC ports on SM7250 (the stock
+ * driver's cam_hf_1 and cam_hf_3), so both get a vote.
+ */
+static const struct resources_icc icc_res_sm7250[] = {
+	{
+		.name = "ahb",
+		.icc_bw_tbl.avg = 0,
+		.icc_bw_tbl.peak = 300000,
+	},
+	{
+		.name = "hf_0_mnoc",
+		.icc_bw_tbl.avg = 2097152,
+		.icc_bw_tbl.peak = 2097152,
+	},
+	{
+		.name = "hf_1_mnoc",
+		.icc_bw_tbl.avg = 2097152,
+		.icc_bw_tbl.peak = 2097152,
+	},
+	{
+		.name = "sf_mnoc",
+		.icc_bw_tbl.avg = 2097152,
+		.icc_bw_tbl.peak = 2097152,
+	},
+};
+
 static const struct camss_subdev_resources csiphy_res_sm7250[] = {
 	/* CSIPHY0 */
 	{
@@ -6976,8 +7238,8 @@ static const struct camss_resources sm7250_resources = {
 	.csiphy_res = csiphy_res_sm7250,
 	.csid_res = csid_res_sm7250,
 	.vfe_res = vfe_res_sm7250,
-	.icc_res = NULL,
-	.icc_path_num = 0,
+	.icc_res = icc_res_sm7250,
+	.icc_path_num = ARRAY_SIZE(icc_res_sm7250),
 	.csiphy_num = ARRAY_SIZE(csiphy_res_sm7250),
 	.csid_num = ARRAY_SIZE(csid_res_sm7250),
 	.vfe_num = ARRAY_SIZE(vfe_res_sm7250),

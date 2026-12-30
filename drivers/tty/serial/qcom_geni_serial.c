@@ -153,6 +153,7 @@ struct qcom_geni_serial_port {
 	unsigned int tx_queued;
 	bool tx_dma_stale;
 	int wakeup_irq;
+	bool wakeup_dropped;
 	unsigned long wakeup_hold;
 	u32 suspend_rfr;
 	bool rx_tx_swap;
@@ -1509,6 +1510,7 @@ static void qcom_geni_serial_set_termios(struct uart_port *uport,
 	u32 rx_trans_cfg;
 	u32 rx_parity_cfg;
 	u32 stop_bit_len;
+	unsigned long flags;
 	int ret = 0;
 
 	/* baud rate */
@@ -1569,6 +1571,19 @@ static void qcom_geni_serial_set_termios(struct uart_port *uport,
 		tx_trans_cfg |= UART_CTS_MASK;
 		port->manual_flow = true;
 	}
+
+	/*
+	 * The engine holds TX off by itself while CTS is deasserted, and the
+	 * driver gets no CTS change interrupt. Without UPSTAT_AUTOCTS the
+	 * serial core samples CTS once here and, if it is deasserted at that
+	 * moment, stops TX until a CTS change that is never reported.
+	 */
+	uart_port_lock_irqsave(uport, &flags);
+	if (termios->c_cflag & CRTSCTS)
+		uport->status |= UPSTAT_AUTOCTS;
+	else
+		uport->status &= ~UPSTAT_AUTOCTS;
+	uart_port_unlock_irqrestore(uport, flags);
 
 	if (baud) {
 		uart_update_timeout(uport, termios->c_cflag, baud);
@@ -2172,6 +2187,7 @@ static int qcom_geni_serial_suspend(struct device *dev)
 	struct qcom_geni_serial_port *port = dev_get_drvdata(dev);
 	struct uart_port *uport = &port->uport;
 	struct qcom_geni_private_data *private_data = uport->private_data;
+	bool open = port->open;
 	bool rpm_held = false;
 	int ret;
 
@@ -2182,7 +2198,7 @@ static int qcom_geni_serial_suspend(struct device *dev)
 	if (uart_console(uport)) {
 		geni_icc_set_tag(&port->se, QCOM_ICC_TAG_ACTIVE_ONLY);
 		geni_icc_set_bw(&port->se);
-	} else {
+	} else if (open) {
 		/*
 		 * Wakeup-capable ports may already be runtime-suspended while
 		 * open (e.g. Bluetooth IBS sleep). Ensure clocks and ICC are
@@ -2207,7 +2223,21 @@ static int qcom_geni_serial_suspend(struct device *dev)
 	if (!console_suspend_enabled && uart_console(uport))
 		return 0;
 
-	return pm_runtime_force_suspend(dev);
+	ret = pm_runtime_force_suspend(dev);
+	if (ret)
+		return ret;
+
+	/*
+	 * Nothing can arrive on a closed port, but the line of a device that is
+	 * switched off can still raise the wakeup interrupt, which would end
+	 * every sleep at once. Such a port does not wake the system.
+	 */
+	if (!open && port->wakeup_irq > 0 && device_may_wakeup(dev)) {
+		device_set_wakeup_enable(dev, false);
+		port->wakeup_dropped = true;
+	}
+
+	return 0;
 }
 
 static int qcom_geni_serial_resume(struct device *dev)
@@ -2217,6 +2247,13 @@ static int qcom_geni_serial_resume(struct device *dev)
 	struct uart_port *uport = &port->uport;
 	struct qcom_geni_private_data *private_data = uport->private_data;
 	bool rpm_held = false;
+
+	if (port->wakeup_dropped) {
+		port->wakeup_dropped = false;
+		ret = device_set_wakeup_enable(dev, true);
+		if (ret)
+			dev_warn(dev, "failed to allow wakeup again: %d\n", ret);
+	}
 
 	if (console_suspend_enabled || !uart_console(uport)) {
 		ret = pm_runtime_force_resume(dev);

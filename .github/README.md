@@ -17,6 +17,7 @@ Each release has its own branch, `perpetua/v<version>`: the upstream tag
 |-----------------|-----------------------------|-----------------------------|
 | `aston`         | OnePlus 12R                 | Qualcomm SM8550             |
 | `barbet`        | Google Pixel 5a             | Qualcomm SM7250             |
+| `dodge`         | OnePlus 13                  | Qualcomm SM8750             |
 | `erhai`         | OnePlus Pad 3               | Qualcomm SM8750             |
 | `gts7xllite`    | Samsung Galaxy Tab S7 FE 5G | Qualcomm SM7225             |
 | `iceland`       | OnePlus Pad 4               | Qualcomm Kaanapali (SM8850) |
@@ -35,6 +36,14 @@ Each release has its own branch, `perpetua/v<version>`: the upstream tag
 Every device has its own build: its own kernel image, with its own device tree
 built in, and its own configuration. `devices/<codename>/` holds each device,
 and [devices/README](../devices/README) describes the layout.
+
+### Hardening
+
+The kernel's own defences, such as bounds checks on copies and a hardened heap,
+are optional for each device: `hardening=yes` in `devices/<codename>/device`.
+Leave them off during a bring-up. Once a device works and people use it every
+day, we recommend turning them on; its maintainer decides.
+[devices/README](../devices/README) says what they do and how to try them.
 
 ### On a new release
 

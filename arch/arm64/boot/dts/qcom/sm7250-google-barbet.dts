@@ -512,12 +512,10 @@
 };
 
 &usb_1 {
-	status = "okay";
-};
-
-&usb_1_dwc3 {
 	dr_mode = "otg";
 	maximum-speed = "high-speed";
+
+	status = "okay";
 };
 
 &usb_1_hsphy {
@@ -686,14 +684,9 @@
 	status = "okay";
 };
 
-/*
- * No driver binds qcom,sm7250-videocc yet. While it stays unbound,
- * rpmhpd never reaches sync_state and holds CX and MX at their highest
- * level, awake and in suspend, so CX never collapses. Venus, its only
- * consumer, is disabled in the SoC dtsi.
- */
-&videocc {
-	status = "disabled";
+&venus {
+	firmware-name = "qcom/sm7250/google/barbet/venus.mdt";
+	status = "okay";
 };
 
 &wifi {
@@ -819,6 +812,19 @@
 		pinctrl-0 = <&audio_ldo1>, <&rt5514_reset>,
 			    <&pri_tdm_active>, <&pri_tdm_ws_active>,
 			    <&pri_tdm_din_active>, <&pri_tdm_dout_active>;
+	};
+
+	/*
+	 * ST54J: an ST21NFCD NFC controller with an embedded secure element.
+	 * The secure element has its own SPI link, which is not described here.
+	 */
+	nfc@8 {
+		compatible = "st,st54j-nfc";
+		reg = <0x08>;
+		interrupts-extended = <&tlmm 34 IRQ_TYPE_EDGE_RISING>;
+		reset-gpios = <&tlmm 12 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_irq_default>, <&nfc_reset_default>;
 	};
 };
 
@@ -1242,6 +1248,20 @@
 		drive-strength = <2>;
 		bias-disable;
 		output-low;
+	};
+
+	nfc_irq_default: nfc-irq-default-state {
+		pins = "gpio34";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	nfc_reset_default: nfc-reset-default-state {
+		pins = "gpio12";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
 	};
 
 	rt5514_reset: rt5514-reset-state {

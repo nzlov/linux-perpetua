@@ -71,6 +71,7 @@ properties:
           - qcom,sm6125-dwc3
           - qcom,sm6350-dwc3
           - qcom,sm6375-dwc3
+          - qcom,sm7250-dwc3
           - qcom,sm8150-dwc3
           - qcom,sm8250-dwc3
           - qcom,sm8350-dwc3
@@ -159,6 +160,12 @@ properties:
     type: boolean
 
   wakeup-source: true
+
+  usb4-host-interface:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      Phandle to the USB4 host router node that tunnels USB3 traffic for this
+      controller.
 
 required:
   - compatible
@@ -374,6 +381,7 @@ allOf:
               - qcom,sm6115-dwc3
               - qcom,sm6125-dwc3
               - qcom,sm6375-dwc3
+              - qcom,sm7250-dwc3
               - qcom,sm8150-dwc3
               - qcom,sm8250-dwc3
               - qcom,sm8450-dwc3
@@ -549,6 +557,7 @@ allOf:
             enum:
               - qcom,glymur-dwc3
               - qcom,milos-dwc3
+              - qcom,sm7250-dwc3
               - qcom,x1e80100-dwc3
     then:
       properties:

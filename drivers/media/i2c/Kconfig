@@ -140,6 +140,16 @@ config VIDEO_HI556
 	  To compile this driver as a module, choose M here: the
 	  module will be called hi556.
 
+config VIDEO_HI1634Q
+	tristate "Hynix Hi-1634Q sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a V4L2 sensor driver for the Hynix Hi-1634Q 16MP raw
+	  camera sensor.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called hi1634q.
+
 config VIDEO_HI846
 	tristate "Hynix Hi-846 sensor support"
 	help
@@ -157,6 +167,16 @@ config VIDEO_HI847
 
           To compile this driver as a module, choose M here: the
           module will be called hi847.
+
+config VIDEO_HM1092
+	tristate "Himax HM1092 sensor support"
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Himax HM1092
+	  monochrome near-infrared camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called hm1092.
 
 config VIDEO_HM1246
 	tristate "Himax HM1246 sensor support"
@@ -322,6 +342,17 @@ config VIDEO_IMX355
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called imx355.
+
+config VIDEO_IMX386
+	tristate "Sony IMX386 sensor support"
+	depends on OF
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Sony IMX386 camera.
+	  Its initialisation and modes are loaded from a data file.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called imx386.
 
 config VIDEO_IMX481
 	tristate "Sony IMX481 sensor support"
@@ -824,6 +855,17 @@ config VIDEO_OV50E40
 	  To compile this driver as a module, choose M here: the
 	  module will be called ov50e40.
 
+config VIDEO_OV50M40
+	tristate "OmniVision OV50M40 sensor support"
+	depends on GPIOLIB
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the OmniVision
+	  OV50M40 camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called ov50m40.
+
 config VIDEO_OV5640
 	tristate "OmniVision OV5640 sensor support"
 	depends on OF
@@ -1034,6 +1076,17 @@ config VIDEO_OV9734
 	  To compile this driver as a module, choose M here: the
 	  module's name is ov9734.
 
+config VIDEO_OVX9500
+	tristate "OmniVision OVX9500 sensor support"
+	depends on GPIOLIB
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the OmniVision
+	  OVX9500 (Light Hunter 950) camera.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called ovx9500.
+
 config VIDEO_RDACM20
 	tristate "IMI RDACM20 camera support"
 	select VIDEO_MAX9271_LIB
@@ -1141,6 +1194,18 @@ config VIDEO_S5KGNJ
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called s5kgnj.
+
+config VIDEO_S5KGN1
+	tristate "Samsung S5KGN1, S5K3J1 and S5KGM5 sensor support"
+	depends on OF
+	select V4L2_CCI_I2C
+	help
+	  This is a Video4Linux2 sensor driver for the Samsung S5KGN1
+	  (ISOCELL GN1), S5K3J1 and S5KGM5 (ISOCELL GM5) cameras. Their
+	  initialisation and modes are loaded from a data file.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called s5kgn1.
 
 config VIDEO_S5KHM2
 	tristate "Samsung S5KHM2 sensor support"
@@ -1291,6 +1356,21 @@ config VIDEO_AK7375
 	  AK7375 is a 12 bit DAC with 120mA output current sink
 	  capability. This is designed for linear control of
 	  voice coil motors, controlled via I2C serial interface.
+
+config VIDEO_BU24619
+	tristate "ROHM BU24619 optical image stabilization support"
+	depends on I2C && VIDEO_DEV
+	select FW_LOADER
+	select MEDIA_CONTROLLER
+	select NVMEM
+	select VIDEO_V4L2_SUBDEV_API
+	help
+	  This is a driver for the ROHM BU24619 optical image stabilization
+	  (OIS) controller, which loads volatile SRAM firmware and module
+	  calibration from a read-only EEPROM over I2C.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called bu24619.
 
 config VIDEO_DW9714
 	tristate "DW9714 lens voice coil support"
