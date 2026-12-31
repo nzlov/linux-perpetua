@@ -526,6 +526,16 @@
 
 		clocks = <&rpmhcc RPMH_RF_CLK1>;
 
+		/*
+		 * Stock qcom,pdc_init_table (wcn786x): hand S2J1 (WCN AON/RFA at
+		 * 876 mV) to the WLAN RF PDC in the AOSS.
+		 */
+		qcom,qmp = <&aoss_qmp>;
+		qcom,aoss-pdc-config = "{class: wlan_pdc, ss: rf, res: S2J1.m, enable: 1}",
+				       "{class: wlan_pdc, ss: rf, res: S2J1.v, enable: 1}",
+				       "{class: wlan_pdc, ss: rf, res: S2J1.v, upval: 876}",
+				       "{class: wlan_pdc, ss: rf, res: S2J1.v, dwnval: 876}";
+
 		regulators {
 			vreg_pmu_rfa_cmn: ldo0 {
 				regulator-name = "vreg_pmu_rfa_cmn";
@@ -585,7 +595,7 @@
 			regulator-name = "vreg_bob1";
 			regulator-min-microvolt = <3416000>;
 			regulator-max-microvolt = <3416000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
 		};
 
 		/* Stock 3.296 V sits between pmic5_bob's 32 mV steps; pin to on-grid 3.288 V. */
@@ -593,7 +603,7 @@
 			regulator-name = "vreg_bob2";
 			regulator-min-microvolt = <3288000>;
 			regulator-max-microvolt = <3288000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
 		};
 
 		vreg_l1b_1p8: ldo1 {
@@ -778,7 +788,6 @@
 			regulator-name = "vreg_s10d_1p0";
 			regulator-min-microvolt = <1000000>;
 			regulator-max-microvolt = <1100000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_l1d_1p2: ldo1 {
@@ -830,7 +839,6 @@
 			regulator-name = "vreg_s6f_0p5";
 			regulator-min-microvolt = <300000>;
 			regulator-max-microvolt = <570000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		/*
@@ -842,14 +850,14 @@
 			regulator-name = "vreg_s7f_1p2";
 			regulator-min-microvolt = <1328000>;
 			regulator-max-microvolt = <1372000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
 		};
 
 		vreg_s8f_1p8: smps8 {
 			regulator-name = "vreg_s8f_1p8";
 			regulator-min-microvolt = <1876000>;
 			regulator-max-microvolt = <2000000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
 		};
 
 		/* Main wide camera DVDD (stock 1.112 V) */
@@ -902,14 +910,12 @@
 			regulator-name = "vreg_s7g_0p9";
 			regulator-min-microvolt = <880000>;
 			regulator-max-microvolt = <1100000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_s9g_1p0: smps9 {
 			regulator-name = "vreg_s9g_1p0";
 			regulator-min-microvolt = <1000000>;
 			regulator-max-microvolt = <1100000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_l1g_1p2: ldo1 {
@@ -961,7 +967,6 @@
 			regulator-name = "vreg_s7i_0p9";
 			regulator-min-microvolt = <900000>;
 			regulator-max-microvolt = <972000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_l2i_1p2: ldo2 {
@@ -988,7 +993,10 @@
 			regulator-name = "vreg_l4i_1p8";
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_AUTO>;
 		};
 	};
 
@@ -1005,28 +1013,26 @@
 			regulator-name = "vreg_s1j_0p8";
 			regulator-min-microvolt = <892000>;
 			regulator-max-microvolt = <1000000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
 		};
 
 		vreg_s2j_0p8: smps2 {
 			regulator-name = "vreg_s2j_0p8";
 			regulator-min-microvolt = <892000>;
 			regulator-max-microvolt = <1000000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-initial-mode = <RPMH_REGULATOR_MODE_AUTO>;
 		};
 
 		vreg_s3j_1p2: smps3 {
 			regulator-name = "vreg_s3j_1p2";
 			regulator-min-microvolt = <1200000>;
 			regulator-max-microvolt = <1300000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		vreg_s4j_0p7: smps4 {
 			regulator-name = "vreg_s4j_0p7";
 			regulator-min-microvolt = <300000>;
 			regulator-max-microvolt = <1000000>;
-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
 		};
 	};
 
@@ -1054,7 +1060,10 @@
 						   RPMH_REGULATOR_MODE_HPM>;
 		};
 
-		/* Wi-Fi/BT antenna sharing (stock vdd-wlan-ant-share) */
+		/*
+		 * Wi-Fi/BT antenna sharing (stock vdd-wlan-ant-share). Stock votes
+		 * HPM until the Wi-Fi firmware runs; nothing else does before then.
+		 */
 		vreg_l3k_1p2: ldo3 {
 			regulator-name = "vreg_l3k_1p2";
 			regulator-min-microvolt = <1200000>;
@@ -1734,6 +1743,8 @@
 };
 
 &pcie0 {
+	/* CESTA holds the Wi-Fi link through suspend only up to Gen2 */
+	max-link-speed = <2>;
 	pinctrl-0 = <&pcie0_default_state>;
 	pinctrl-names = "default";
 
